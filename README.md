@@ -11,6 +11,7 @@ python scaffold.py
 ## Steps
 
 - [x] **1.** count_params
+- [x] **2.** Block
 
 ---
 
