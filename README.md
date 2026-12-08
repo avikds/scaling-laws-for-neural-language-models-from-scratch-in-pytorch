@@ -14,6 +14,7 @@ python scaffold.py
 - [x] **2.** Block
 - [x] **3.** DecoderLM
 - [x] **4.** lm_loss
+- [x] **5.** evaluate
 
 ---
 

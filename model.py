@@ -371,3 +371,67 @@ def lm_loss(model, windows):
 
     return loss
 
+# Step 5 - evaluate
+def evaluate(model, data, n_batches=8, batch_size=128, seed=1234):
+    """
+    Evaluate a language model on a fixed set of randomly sampled batches.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        Decoder language model to evaluate.
+    data : torch.Tensor
+        One-dimensional tensor containing token IDs.
+    n_batches : int, optional
+        Number of evaluation batches (default: 8).
+    batch_size : int, optional
+        Number of sequences in each batch (default: 128).
+    seed : int, optional
+        Random seed for reproducible batch sampling (default: 1234).
+
+    Returns
+    -------
+    float
+        Mean next-token cross-entropy loss across all evaluation batches,
+        measured in nats per token.
+    """
+
+    # Create a seeded generator for reproducible evaluation batches.
+    generator = torch.Generator().manual_seed(seed)
+
+    # Store the model's original training/evaluation mode.
+    was_training = model.training
+
+    # Collect the loss from each evaluation batch.
+    losses = []
+
+    try:
+        # Switch the model to evaluation mode.
+        model.eval()
+
+        # Disable gradient computation during evaluation.
+        with torch.no_grad():
+
+            for _ in range(n_batches):
+
+                # Sample a fixed batch of consecutive token windows.
+                windows = sample_windows(
+                    data,
+                    batch_size,
+                    model.n_ctx,
+                    generator=generator
+                )
+
+                # Calculate the next-token prediction loss.
+                loss = lm_loss(model, windows)
+
+                # Store the loss as a Python float.
+                losses.append(loss.item())
+
+        # Return the mean evaluation loss.
+        return float(sum(losses) / len(losses))
+
+    finally:
+        # Restore the model's original mode, even if evaluation fails.
+        model.train(was_training)
+
