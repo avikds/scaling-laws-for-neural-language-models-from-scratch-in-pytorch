@@ -46,8 +46,6 @@ TinyStories as characters: 48 symbols; 2,382,861 training, 300,000 validation an
 
 [2] L(N): every model trained for the same 1,500 steps of 32 x 32 = 1,024 tokens (1.54M tokens, read once: no repeats)   [20s]
     Adam, linear warmup for 75 steps then cosine decay to zero, peak LR = 4 x the paper's LR(N) = 0.003239 - 0.0001395 ln N
-C:\Users\avikd\AppData\Roaming\Python\Python314\site-packages\triton\windows_utils.py:465: UserWarning: Failed to find CUDA. Install CUDA Toolkit (https://developer.nvidia.com/cuda-downloads) or set CUDA_HOME / CUDA_PATH environment variable.
-  warnings.warn("Failed to find CUDA."
     d_model   4  N     384  lr 0.0096  test loss 2.444   (at step 713: 2.479, so 1.6% lower by the end)
     d_model   6  N     864  lr 0.0092  test loss 2.232   (at step 713: 2.285, so 2.3% lower by the end)
     d_model   8  N   1,536  lr 0.0089  test loss 2.122   (at step 713: 2.203, so 3.8% lower by the end)
