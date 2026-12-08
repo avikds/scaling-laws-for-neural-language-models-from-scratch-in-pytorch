@@ -762,3 +762,65 @@ def train_early_stopped(
         "steps_run": steps_run
     }
 
+# Step 9 - fit_power_law
+import numpy as np
+
+
+def fit_power_law(x, L):
+    """
+    Fit the power-law relationship L(x) = (x_c / x) ** alpha
+    using least-squares linear regression in logarithmic space.
+
+    Parameters
+    ----------
+    x : array-like
+        Positive independent-variable values.
+    L : array-like
+        Corresponding positive loss values.
+
+    Returns
+    -------
+    tuple
+        (alpha, x_c), both returned as Python floats.
+    """
+
+    # Convert inputs into NumPy arrays of floating-point values.
+    x = np.asarray(x, dtype=float)
+    L = np.asarray(L, dtype=float)
+
+    # Validate input dimensions.
+    if x.ndim != 1 or L.ndim != 1:
+        raise ValueError("x and L must be one-dimensional arrays.")
+
+    # Ensure both arrays have the same length and sufficient observations.
+    if len(x) != len(L) or len(x) < 2:
+        raise ValueError("x and L must have the same length of at least 2.")
+
+    # Power-law fitting requires strictly positive values.
+    if not np.all(np.isfinite(x)) or not np.all(np.isfinite(L)):
+        raise ValueError("x and L must contain only finite values.")
+
+    if np.any(x <= 0) or np.any(L <= 0):
+        raise ValueError("All values of x and L must be positive.")
+
+    # Transform the data into logarithmic space.
+    log_x = np.log(x)
+    log_L = np.log(L)
+
+    # Fit a straight line: log(L) = slope * log(x) + intercept.
+    slope, intercept = np.polyfit(log_x, log_L, 1)
+
+    # Extract the scaling exponent.
+    alpha = -slope
+
+    # Recover the characteristic scale from the intercept.
+    if np.isclose(alpha, 0.0):
+        raise ValueError(
+            "Cannot determine x_c when the fitted scaling exponent is zero."
+        )
+
+    x_c = np.exp(intercept / alpha)
+
+    # Return ordinary Python floats.
+    return float(alpha), float(x_c)
+

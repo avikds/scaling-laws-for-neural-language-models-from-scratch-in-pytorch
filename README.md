@@ -18,6 +18,7 @@ python scaffold.py
 - [x] **6.** lr_schedule
 - [x] **7.** train_lm
 - [x] **8.** train_early_stopped
+- [x] **9.** fit_power_law
 
 ---
 
