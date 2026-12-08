@@ -16,6 +16,7 @@ python scaffold.py
 - [x] **4.** lm_loss
 - [x] **5.** evaluate
 - [x] **6.** lr_schedule
+- [x] **7.** train_lm
 
 ---
 

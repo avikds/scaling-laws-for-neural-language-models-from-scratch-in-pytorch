@@ -490,3 +490,138 @@ def lr_schedule(step, total_steps, warmup, peak):
     # Apply cosine decay from the peak learning rate to zero.
     return peak * 0.5 * (1 + math.cos(math.pi * progress))
 
+# Step 7 - train_lm
+def train_lm(
+    model,
+    data,
+    steps,
+    batch_size,
+    peak_lr,
+    eval_data=None,
+    eval_at=(),
+    warmup=None,
+    seed=0,
+    callback=None
+):
+    """
+    Train a decoder-only language model using Adam and a warmup +
+    cosine learning-rate schedule.
+
+    Records evaluation loss against training steps, processed tokens,
+    and cumulative training compute.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        Decoder language model to train.
+    data : torch.Tensor
+        One-dimensional tensor containing training token IDs.
+    steps : int
+        Maximum number of training steps.
+    batch_size : int
+        Number of training sequences per batch.
+    peak_lr : float
+        Peak learning rate.
+    eval_data : torch.Tensor, optional
+        Validation dataset used to evaluate the model.
+    eval_at : iterable, optional
+        Training steps at which evaluation should be recorded.
+    warmup : int, optional
+        Number of learning-rate warmup steps.
+        Defaults to max(1, steps // 20).
+    seed : int, optional
+        Random seed for reproducible training-window sampling.
+    callback : callable, optional
+        Callback invoked after each training step with the
+        number of completed steps. Training stops if it returns True.
+
+    Returns
+    -------
+    list
+        Training curve containing dictionaries with:
+        - step: Number of completed training steps.
+        - tokens: Cumulative number of training tokens processed.
+        - compute: Cumulative training FLOPs.
+        - loss: Evaluation loss in nats per token.
+    """
+
+    # Set the default number of warmup steps.
+    if warmup is None:
+        warmup = max(1, steps // 20)
+
+    # Create a seeded generator for reproducible sampling.
+    g = torch.Generator().manual_seed(seed)
+
+    # Initialize the Adam optimizer.
+    opt = torch.optim.Adam(
+        model.parameters(),
+        lr=peak_lr
+    )
+
+    # Put the model into training mode.
+    model.train()
+
+    # Calculate the number of tokens processed per training step.
+    tokens_per_step = batch_size * model.n_ctx
+
+    # Store evaluation results.
+    curve = []
+
+    # Main training loop.
+    for s in range(steps):
+
+        # Update the learning rate for every parameter group.
+        current_lr = lr_schedule(
+            s,
+            steps,
+            warmup,
+            peak_lr
+        )
+
+        for group in opt.param_groups:
+            group["lr"] = current_lr
+
+        # Sample a batch of consecutive token windows.
+        windows = sample_windows(
+            data,
+            batch_size,
+            model.n_ctx,
+            generator=g
+        )
+
+        # Clear gradients from the previous optimization step.
+        opt.zero_grad()
+
+        # Calculate next-token prediction loss.
+        loss = lm_loss(model, windows)
+
+        # Backpropagate the loss.
+        loss.backward()
+
+        # Update model parameters using Adam.
+        opt.step()
+
+        # Number of completed training steps.
+        S = s + 1
+
+        # Record evaluation results at the requested steps.
+        if eval_data is not None and S in eval_at:
+
+            # Calculate cumulative training tokens and compute.
+            total_tokens = tokens_per_step * S
+            total_compute = 6 * model.N * batch_size * model.n_ctx * S
+
+            # Evaluate the model and record its learning curve.
+            curve.append({
+                "step": S,
+                "tokens": total_tokens,
+                "compute": total_compute,
+                "loss": evaluate(model, eval_data)
+            })
+
+        # Invoke the callback after each completed training step.
+        if callback is not None and callback(S):
+            break
+
+    return curve
+
