@@ -1027,3 +1027,112 @@ def fit_L_ND(N, D, L, init=(0.1, 0.1, 1e6, 1e6)):
         "D_c": float(D_c)
     }
 
+# Step 11 - compute_frontier
+def compute_frontier(curves, n_points=12):
+    """
+    Compute the best achievable loss at different compute budgets
+    across all models in the scaling-law experiments.
+
+    Loss is interpolated linearly in logarithmic space.
+
+    Parameters
+    ----------
+    curves : dict
+        Dictionary mapping model parameter counts (N) to learning
+        curves. Each learning curve is a list of (compute, loss) pairs
+        in increasing compute order.
+
+    n_points : int, optional
+        Number of logarithmically spaced compute budgets (default: 12).
+
+    Returns
+    -------
+    list
+        A list of (compute, loss, N) tuples, where:
+        - compute is the compute budget as a Python float.
+        - loss is the lowest interpolated loss as a Python float.
+        - N is the parameter count of the best-performing model.
+    """
+
+    # Exclude empty learning curves.
+    valid_curves = {
+        N: curve
+        for N, curve in curves.items()
+        if len(curve) > 0
+    }
+
+    if not valid_curves:
+        return []
+
+    if n_points < 1:
+        raise ValueError("n_points must be at least 1.")
+
+    # Find the smallest starting compute and largest ending compute.
+    lo = min(curve[0][0] for curve in valid_curves.values())
+    hi = max(curve[-1][0] for curve in valid_curves.values())
+
+    # Generate logarithmically spaced compute budgets.
+    budgets = np.geomspace(lo, hi, n_points)
+
+    frontier = []
+
+    # Consider each compute budget independently.
+    for C in budgets:
+
+        log_C = np.log(C)
+
+        best_loss = float("inf")
+        best_N = None
+
+        # Evaluate every model whose learning curve covers this budget.
+        for N, curve in valid_curves.items():
+
+            # Extract compute and loss values.
+            computes = np.asarray(
+                [point[0] for point in curve],
+                dtype=float
+            )
+
+            losses = np.asarray(
+                [point[1] for point in curve],
+                dtype=float
+            )
+
+            # Convert compute and loss values into logarithmic space.
+            log_computes = np.log(computes)
+            log_losses = np.log(losses)
+
+            # Check whether the current curve covers the compute budget.
+            # Allow a tolerance of 1e-9 in logarithmic compute.
+            if (
+                log_C < log_computes[0] - 1e-9
+                or log_C > log_computes[-1] + 1e-9
+            ):
+                continue
+
+            # Interpolate log-loss at the current log-compute budget.
+            interpolated_log_loss = np.interp(
+                log_C,
+                log_computes,
+                log_losses
+            )
+
+            # Convert the interpolated loss back to its original scale.
+            interpolated_loss = float(np.exp(interpolated_log_loss))
+
+            # Update the best model if a lower loss is achieved.
+            # Using strict inequality preserves the first model on ties.
+            if interpolated_loss < best_loss:
+                best_loss = interpolated_loss
+                best_N = N
+
+        # Record the budget only when at least one model covers it.
+        if best_N is not None:
+            frontier.append((
+                float(C),
+                float(best_loss),
+                best_N
+            ))
+
+    return frontier
+
