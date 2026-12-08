@@ -17,6 +17,7 @@ python scaffold.py
 - [x] **5.** evaluate
 - [x] **6.** lr_schedule
 - [x] **7.** train_lm
+- [x] **8.** train_early_stopped
 
 ---
 

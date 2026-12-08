@@ -625,3 +625,140 @@ def train_lm(
 
     return curve
 
+# Step 8 - train_early_stopped
+import copy
+
+
+def train_early_stopped(
+    model,
+    data,
+    valid,
+    max_steps,
+    batch_size,
+    peak_lr,
+    eval_every=25,
+    patience=4,
+    seed=0
+):
+    """
+    Train a language model with validation-based early stopping.
+
+    Validation loss is evaluated every eval_every training steps.
+    The model's best-performing weights are saved and restored
+    after training terminates.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        Decoder language model to train.
+    data : torch.Tensor
+        One-dimensional tensor containing training token IDs.
+    valid : torch.Tensor
+        One-dimensional tensor containing validation token IDs.
+    max_steps : int
+        Maximum number of training steps.
+    batch_size : int
+        Number of training sequences per batch.
+    peak_lr : float
+        Peak learning rate.
+    eval_every : int, optional
+        Number of training steps between validation evaluations.
+    patience : int, optional
+        Number of consecutive evaluations without improvement
+        before stopping training.
+    seed : int, optional
+        Random seed for reproducible training.
+
+    Returns
+    -------
+    dict
+        Dictionary containing:
+        - best_valid: Best validation loss (Python float).
+        - stop_step: Step at which the best validation loss occurred.
+        - steps_run: Total number of training steps actually completed.
+    """
+
+    # Track the best validation loss and corresponding training step.
+    best_valid = float("inf")
+    stop_step = 0
+
+    # Store the model weights corresponding to the best validation loss.
+    best_state = None
+
+    # Count consecutive evaluations without improvement.
+    evaluations_without_improvement = 0
+
+    # Track the actual number of training steps completed.
+    steps_run = 0
+
+    def early_stopping_callback(S):
+        """
+        Evaluate validation loss at specified intervals.
+
+        Save the best model weights and stop training when
+        the patience limit is reached.
+        """
+
+        nonlocal best_valid
+        nonlocal stop_step
+        nonlocal best_state
+        nonlocal evaluations_without_improvement
+        nonlocal steps_run
+
+        # Record the number of completed training steps.
+        steps_run = S
+
+        # Evaluate only at the specified intervals.
+        if S % eval_every != 0:
+            return False
+
+        # Calculate validation loss without gradient computation.
+        current_valid = evaluate(
+            model,
+            valid,
+            n_batches=4
+        )
+
+        # Check whether validation loss has improved.
+        if current_valid < best_valid:
+
+            # Save the new best validation loss and its training step.
+            best_valid = current_valid
+            stop_step = S
+
+            # Deep-copy the model weights to preserve the best checkpoint.
+            best_state = copy.deepcopy(model.state_dict())
+
+            # Reset the counter after an improvement.
+            evaluations_without_improvement = 0
+
+        else:
+            # Increment the counter when validation loss does not improve.
+            evaluations_without_improvement += 1
+
+        # Stop training when the patience limit is reached.
+        return evaluations_without_improvement >= patience
+
+    # Train the model using the existing training implementation.
+    # The default warmup schedule is retained.
+    train_lm(
+        model,
+        data,
+        max_steps,
+        batch_size,
+        peak_lr,
+        seed=seed,
+        callback=early_stopping_callback
+    )
+
+    # Restore the weights corresponding to the best validation loss.
+    if best_state is not None:
+        model.load_state_dict(best_state)
+
+    # Return the early-stopping results.
+    return {
+        "best_valid": float(best_valid),
+        "stop_step": stop_step,
+        "steps_run": steps_run
+    }
+
