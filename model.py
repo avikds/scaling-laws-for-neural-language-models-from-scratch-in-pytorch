@@ -1136,3 +1136,60 @@ def compute_frontier(curves, n_points=12):
 
     return frontier
 
+# Step 12 - tokens_to_reach
+def tokens_to_reach(curve, target):
+    """
+    Find the number of training tokens required to reach a target loss.
+
+    Uses linear interpolation in loss and logarithmic interpolation
+    in the number of training tokens.
+
+    Parameters
+    ----------
+    curve : list
+        Learning curve containing (tokens, loss) pairs in increasing
+        order of training tokens.
+    target : float
+        Target loss to reach.
+
+    Returns
+    -------
+    float or None
+        Estimated number of training tokens required to reach the
+        target loss, or None if the target is never reached.
+    """
+
+    # Return None if the learning curve is empty.
+    if not curve:
+        return None
+
+    # Find the first point whose loss reaches or falls below the target.
+    for i, (tokens, loss) in enumerate(curve):
+
+        if loss <= target:
+
+            # If the first point already satisfies the target,
+            # return its token count directly.
+            if i == 0:
+                return float(tokens)
+
+            # Retrieve the previous point.
+            t0, L0 = curve[i - 1]
+
+            # Retrieve the current point.
+            t1, L1 = tokens, loss
+
+            # Calculate the interpolation fraction in loss space.
+            f = (L0 - target) / (L0 - L1)
+
+            # Interpolate geometrically in token space.
+            log_tokens = (
+                math.log(t0)
+                + f * (math.log(t1) - math.log(t0))
+            )
+
+            return float(math.exp(log_tokens))
+
+    # Return None if no point reaches the target loss.
+    return None
+
