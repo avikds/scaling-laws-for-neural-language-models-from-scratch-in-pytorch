@@ -22,6 +22,7 @@ python scaffold.py
 - [x] **10.** fit_L_ND
 - [x] **11.** compute_frontier
 - [x] **12.** tokens_to_reach
+- [x] **13.** fit_critical_batch
 
 ---
 

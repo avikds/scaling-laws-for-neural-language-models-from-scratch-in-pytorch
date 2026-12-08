@@ -1193,3 +1193,105 @@ def tokens_to_reach(curve, target):
     # Return None if no point reaches the target loss.
     return None
 
+# Step 13 - fit_critical_batch
+def fit_critical_batch(S, E):
+    """
+    Estimate the minimum training steps, minimum training tokens,
+    and critical batch size using least-squares regression.
+
+    Parameters
+    ----------
+    S : array-like
+        Number of training steps required to reach a particular loss
+        at different batch sizes.
+    E : array-like
+        Number of training tokens required to reach the same loss
+        for the corresponding runs.
+
+    Returns
+    -------
+    tuple
+        (S_min, E_min, B_crit), all returned as Python floats.
+
+        S_min : Minimum number of training steps.
+        E_min : Minimum number of training tokens.
+        B_crit : Critical batch size, calculated as E_min / S_min.
+    """
+
+    # Convert the input observations into NumPy arrays.
+    S = np.asarray(S, dtype=float)
+    E = np.asarray(E, dtype=float)
+
+    # Construct the least-squares regression matrix.
+    # The columns correspond to 1/S and 1/E.
+    A = np.column_stack((
+        1.0 / S,
+        1.0 / E
+    ))
+
+    # The right-hand side consists entirely of ones.
+    y = np.ones(len(S), dtype=float)
+
+    # Solve S_min / S + E_min / E = 1 using least squares.
+    params, _, _, _ = np.linalg.lstsq(A, y, rcond=None)
+
+    # Extract the minimum steps and minimum training tokens.
+    S_min, E_min = params
+
+    # Calculate the critical batch size.
+    B_crit = E_min / S_min
+
+    return float(S_min), float(E_min), float(B_crit)
+
+
+def adjust_steps(S, B, B_crit):
+    """
+    Calculate the minimum training steps after accounting
+    for the critical batch size.
+
+    Parameters
+    ----------
+    S : float
+        Actual training steps.
+    B : float
+        Actual batch size measured in tokens.
+    B_crit : float
+        Critical batch size.
+
+    Returns
+    -------
+    float
+        Adjusted minimum training steps (S_min).
+    """
+
+    # Adjust training steps using the critical batch size.
+    S_min = S / (1.0 + B_crit / B)
+
+    return float(S_min)
+
+
+def adjust_compute(C, B, B_crit):
+    """
+    Calculate the minimum training compute after accounting
+    for the critical batch size.
+
+    Parameters
+    ----------
+    C : float
+        Actual training compute.
+    B : float
+        Actual batch size measured in tokens.
+    B_crit : float
+        Critical batch size.
+
+    Returns
+    -------
+    float
+        Adjusted minimum compute (C_min).
+    """
+
+    # Adjust compute using the ratio of batch size to critical batch size.
+    C_min = C / (1.0 + B / B_crit)
+
+    return float(C_min)
+
