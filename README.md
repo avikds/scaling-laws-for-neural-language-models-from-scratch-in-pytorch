@@ -12,6 +12,7 @@ python scaffold.py
 
 - [x] **1.** count_params
 - [x] **2.** Block
+- [x] **3.** DecoderLM
 
 ---
 

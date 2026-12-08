@@ -185,3 +185,112 @@ class Block(nn.Module):
 
         return x
 
+# Step 3 - DecoderLM
+class DecoderLM(nn.Module):
+    """
+    Decoder-only Transformer language model with learned token and
+    positional embeddings, Transformer blocks, and a final LayerNorm.
+
+    The output projection shares its weights with the token embedding.
+    """
+
+    def __init__(self, n_vocab, n_ctx, n_layer, d_model, n_heads, dropout=0.0):
+        super().__init__()
+
+        # Store model configuration.
+        self.n_vocab = n_vocab
+        self.n_ctx = n_ctx
+        self.n_layer = n_layer
+        self.d_model = d_model
+        self.dropout = dropout
+
+        # Token embeddings and learned positional embeddings.
+        self.tok = nn.Embedding(n_vocab, d_model)
+        self.pos = nn.Embedding(n_ctx, d_model)
+
+        # Stack of decoder-only Transformer blocks.
+        self.blocks = nn.ModuleList([
+            Block(d_model, n_heads, n_ctx, dropout)
+            for _ in range(n_layer)
+        ])
+
+        # Final layer normalization.
+        self.ln_f = nn.LayerNorm(d_model)
+
+        # Initialize Linear and Embedding layers.
+        # LayerNorm parameters retain their default initialization.
+        for module in self.modules():
+            if isinstance(module, (nn.Linear, nn.Embedding)):
+                nn.init.normal_(module.weight, mean=0.0, std=0.02)
+
+                if isinstance(module, nn.Linear) and module.bias is not None:
+                    nn.init.zeros_(module.bias)
+
+        # Store the paper's non-embedding parameter count.
+        self.N = count_params(
+            n_layer, d_model, n_ctx, n_vocab
+        )["N"]
+
+    def non_embedding_count(self):
+        """
+        Calculate the exact number of trainable parameters outside
+        the token and positional embedding layers.
+
+        Includes attention parameters, feed-forward parameters,
+        biases, and all LayerNorm parameters.
+        """
+
+        return sum(
+            p.numel()
+            for name, p in self.named_parameters()
+            if not name.startswith(("tok.", "pos."))
+        )
+
+    def forward(self, idx):
+        """
+        Generate vocabulary logits for an input sequence.
+
+        Parameters
+        ----------
+        idx : torch.Tensor
+            Integer token indices of shape (B, T), where T <= n_ctx.
+
+        Returns
+        -------
+        torch.Tensor
+            Logits of shape (B, T, n_vocab).
+        """
+
+        B, T = idx.shape
+
+        if T > self.n_ctx:
+            raise ValueError(
+                "Sequence length exceeds the configured context length."
+            )
+
+        # Generate positional indices on the same device as the input.
+        positions = torch.arange(T, device=idx.device)
+
+        # Combine token and positional embeddings.
+        h = self.tok(idx) + self.pos(positions)
+
+        # Apply embedding dropout.
+        h = F.dropout(
+            h,
+            p=self.dropout,
+            training=self.training
+        )
+
+        # Pass the representations through all Transformer blocks.
+        for block in self.blocks:
+            h = block(h)
+
+        # Apply final layer normalization.
+        h = self.ln_f(h)
+
+        # Project hidden states into vocabulary logits.
+        # The token embedding weights are reused for weight tying.
+        logits = h @ self.tok.weight.T
+
+        return logits
+
