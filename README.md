@@ -15,6 +15,7 @@ python scaffold.py
 - [x] **3.** DecoderLM
 - [x] **4.** lm_loss
 - [x] **5.** evaluate
+- [x] **6.** lr_schedule
 
 ---
 

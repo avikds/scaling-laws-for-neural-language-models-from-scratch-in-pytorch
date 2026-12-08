@@ -435,3 +435,58 @@ def evaluate(model, data, n_batches=8, batch_size=128, seed=1234):
         # Restore the model's original mode, even if evaluation fails.
         model.train(was_training)
 
+# Step 6 - lr_schedule
+def paper_lr(N):
+    """
+    Calculate the learning rate using the scaling rule from
+    Kaplan et al. (2020).
+
+    Parameters
+    ----------
+    N : int or float
+        Number of non-embedding Transformer parameters.
+
+    Returns
+    -------
+    float
+        Recommended peak learning rate.
+    """
+
+    # Apply the paper's learning-rate rule using the natural logarithm.
+    return 0.003239 - 0.0001395 * math.log(N)
+
+
+def lr_schedule(step, total_steps, warmup, peak):
+    """
+    Calculate the learning rate for a given training step.
+
+    The schedule consists of linear warmup followed by
+    cosine decay to zero.
+
+    Parameters
+    ----------
+    step : int
+        Current training step (0-based).
+    total_steps : int
+        Total number of training steps.
+    warmup : int
+        Number of linear warmup steps.
+    peak : float
+        Maximum learning rate.
+
+    Returns
+    -------
+    float
+        Learning rate for the current training step.
+    """
+
+    # Linear learning-rate warmup.
+    if step < warmup:
+        return peak * (step + 1) / warmup
+
+    # Calculate progress during cosine decay.
+    progress = (step - warmup) / max(1, total_steps - warmup)
+
+    # Apply cosine decay from the peak learning rate to zero.
+    return peak * 0.5 * (1 + math.cos(math.pi * progress))
+
