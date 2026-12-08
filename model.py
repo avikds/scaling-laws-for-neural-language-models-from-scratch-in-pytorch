@@ -294,3 +294,80 @@ class DecoderLM(nn.Module):
 
         return logits
 
+# Step 4 - lm_loss
+def sample_windows(data, n, n_ctx, generator=None):
+    """
+    Sample random consecutive token windows from a one-dimensional dataset.
+
+    Parameters
+    ----------
+    data : torch.Tensor
+        One-dimensional int64 tensor containing token IDs.
+    n : int
+        Number of windows to sample.
+    n_ctx : int
+        Context length of each window.
+    generator : torch.Generator, optional
+        Random number generator for reproducible sampling.
+
+    Returns
+    -------
+    torch.Tensor
+        Tensor of shape (n, n_ctx + 1), containing consecutive tokens.
+    """
+
+    # Randomly select starting positions for each window.
+    # The upper bound is exclusive, ensuring every window fits in the data.
+    starts = torch.randint(
+        0,
+        len(data) - n_ctx,
+        (n,),
+        generator=generator
+    )
+
+    # Generate offsets for consecutive token positions.
+    offsets = torch.arange(n_ctx + 1)
+
+    # Gather all windows using advanced indexing (without a Python loop).
+    windows = data[starts[:, None] + offsets]
+
+    return windows
+
+
+def lm_loss(model, windows):
+    """
+    Calculate the mean next-token prediction cross-entropy loss.
+
+    Parameters
+    ----------
+    model : torch.nn.Module
+        Decoder language model that produces vocabulary logits.
+    windows : torch.Tensor
+        Token windows of shape (B, T + 1).
+
+    Returns
+    -------
+    torch.Tensor
+        Scalar mean cross-entropy loss in nats per token.
+    """
+
+    # Inputs contain all tokens except the final token.
+    inputs = windows[:, :-1]
+
+    # Targets contain the next token at every position.
+    targets = windows[:, 1:]
+
+    # Obtain vocabulary logits from the language model.
+    logits = model(inputs)
+
+    # Flatten logits and targets for next-token cross-entropy.
+    B, T, V = logits.shape
+
+    loss = F.cross_entropy(
+        logits.reshape(B * T, V),
+        targets.reshape(B * T),
+        reduction="mean"
+    )
+
+    return loss
+
