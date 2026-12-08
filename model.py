@@ -824,3 +824,206 @@ def fit_power_law(x, L):
     # Return ordinary Python floats.
     return float(alpha), float(x_c)
 
+# Step 10 - fit_L_ND
+def L_ND(N, D, alpha_N, alpha_D, N_c, D_c):
+    """
+    Calculate the loss of a model with N non-embedding parameters
+    trained on D tokens using the four-parameter scaling law.
+
+    Parameters
+    ----------
+    N : float
+        Number of non-embedding model parameters.
+    D : float
+        Number of training tokens. Can be math.inf.
+    alpha_N : float
+        Model-size scaling exponent.
+    alpha_D : float
+        Dataset-size scaling exponent.
+    N_c : float
+        Critical model size.
+    D_c : float
+        Critical dataset size.
+
+    Returns
+    -------
+    float
+        Predicted loss L(N, D).
+    """
+
+    # Calculate the combined model-size and dataset-size terms.
+    model_term = (N_c / N) ** (alpha_N / alpha_D)
+    data_term = D_c / D
+
+    # Calculate the predicted loss.
+    return float((model_term + data_term) ** alpha_D)
+
+
+def delta_L(N, D, alpha_N, alpha_D, N_c, D_c):
+    """
+    Calculate the relative overfitting penalty caused by
+    training on a limited number of tokens.
+
+    Parameters
+    ----------
+    N : float
+        Number of non-embedding model parameters.
+    D : float
+        Number of training tokens. Can be math.inf.
+    alpha_N : float
+        Model-size scaling exponent.
+    alpha_D : float
+        Dataset-size scaling exponent.
+    N_c : float
+        Critical model size.
+    D_c : float
+        Critical dataset size.
+
+    Returns
+    -------
+    float
+        Relative overfitting penalty.
+    """
+
+    # Calculate the relative data-limitation penalty.
+    penalty = (
+        1.0
+        + (N / N_c) ** (alpha_N / alpha_D) * (D_c / D)
+    )
+
+    # Return the relative increase in loss.
+    return float(penalty ** alpha_D - 1.0)
+
+
+def fit_L_ND(N, D, L, init=(0.1, 0.1, 1e6, 1e6)):
+    """
+    Fit the four-parameter scaling law using PyTorch LBFGS.
+
+    The optimization minimizes the mean squared error between
+    the logarithms of the observed and predicted losses.
+
+    Parameters
+    ----------
+    N : array-like
+        Non-embedding parameter counts from different runs.
+    D : array-like
+        Training token counts. May contain math.inf for
+        unlimited-data runs.
+    L : array-like
+        Corresponding observed losses.
+    init : tuple, optional
+        Initial estimates of (alpha_N, alpha_D, N_c, D_c).
+
+    Returns
+    -------
+    dict
+        Fitted parameters:
+        alpha_N, alpha_D, N_c, and D_c, all as Python floats.
+    """
+
+    # Convert the experimental data into float64 tensors.
+    N = torch.as_tensor(N, dtype=torch.float64)
+    D = torch.as_tensor(D, dtype=torch.float64)
+    L = torch.as_tensor(L, dtype=torch.float64)
+
+    # Validate that all inputs are one-dimensional.
+    if N.ndim != 1 or D.ndim != 1 or L.ndim != 1:
+        raise ValueError("N, D, and L must be one-dimensional.")
+
+    # Ensure all experimental arrays have matching lengths.
+    if not (len(N) == len(D) == len(L)) or len(N) < 2:
+        raise ValueError(
+            "N, D, and L must have the same length of at least 2."
+        )
+
+    # Validate positive finite model sizes and observed losses.
+    if (
+        not torch.all(torch.isfinite(N))
+        or not torch.all(torch.isfinite(L))
+        or torch.any(N <= 0)
+        or torch.any(L <= 0)
+    ):
+        raise ValueError("N and L must contain positive finite values.")
+
+    # Dataset sizes must be positive; positive infinity is allowed.
+    if torch.any(torch.isnan(D)) or torch.any(D <= 0):
+        raise ValueError("D must contain positive values or math.inf.")
+
+    # Convert the initial parameter estimates into float64.
+    init_tensor = torch.as_tensor(init, dtype=torch.float64)
+
+    if init_tensor.shape != (4,) or not torch.all(
+        torch.isfinite(init_tensor)
+    ) or torch.any(init_tensor <= 0):
+        raise ValueError("init must contain four positive finite values.")
+
+    # Optimize the logarithms of all four parameters to ensure
+    # that the fitted parameters remain strictly positive.
+    theta = torch.nn.Parameter(torch.log(init_tensor))
+
+    # Precompute logarithms of the experimental observations.
+    log_N = torch.log(N)
+    log_D = torch.log(D)
+    log_L = torch.log(L)
+
+    # Initialize the LBFGS optimizer.
+    opt = torch.optim.LBFGS(
+        [theta],
+        max_iter=200,
+        tolerance_grad=1e-12,
+        tolerance_change=1e-15,
+        line_search_fn="strong_wolfe"
+    )
+
+    def closure():
+        """
+        Compute the mean squared logarithmic loss error
+        and its gradients for LBFGS optimization.
+        """
+
+        # Reset parameter gradients.
+        opt.zero_grad()
+
+        # Recover positive scaling-law parameters.
+        alpha_N, alpha_D, N_c, D_c = torch.exp(theta).unbind()
+
+        # Calculate the model-size contribution in log space.
+        model_term = (
+            alpha_N / alpha_D
+        ) * (torch.log(N_c) - log_N)
+
+        # Calculate the dataset-size contribution in log space.
+        data_term = torch.log(D_c) - log_D
+
+        # Use logsumexp for numerically stable addition
+        # of the model-size and dataset-size contributions.
+        log_L_model = alpha_D * torch.logsumexp(
+            torch.stack((model_term, data_term), dim=0),
+            dim=0
+        )
+
+        # Minimize the mean squared error in logarithmic space.
+        loss = torch.mean((log_L_model - log_L) ** 2)
+
+        # Calculate gradients.
+        loss.backward()
+
+        return loss
+
+    # Perform five LBFGS optimization steps as specified.
+    for _ in range(5):
+        opt.step(closure)
+
+    # Recover the optimized parameters.
+    alpha_N, alpha_D, N_c, D_c = torch.exp(
+        theta.detach()
+    ).tolist()
+
+    # Return the fitted parameters as Python floats.
+    return {
+        "alpha_N": float(alpha_N),
+        "alpha_D": float(alpha_D),
+        "N_c": float(N_c),
+        "D_c": float(D_c)
+    }
+

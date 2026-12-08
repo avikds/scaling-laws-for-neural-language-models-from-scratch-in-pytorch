@@ -19,6 +19,7 @@ python scaffold.py
 - [x] **7.** train_lm
 - [x] **8.** train_early_stopped
 - [x] **9.** fit_power_law
+- [x] **10.** fit_L_ND
 
 ---
 
